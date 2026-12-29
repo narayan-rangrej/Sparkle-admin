@@ -47,12 +47,12 @@ jobs:
               raise SystemExit(f"Missing or unexpected archive parts: {actual_names}")
 
           encoded = "".join(p.read_text(encoding="ascii").strip() for p in chunks)
-          if len(encoded) != 64620:
-              raise SystemExit(f"Encoded archive length mismatch: {len(encoded)} (expected 64620)")
+          if len(encoded) != 64752:
+              raise SystemExit(f"Encoded archive length mismatch: {len(encoded)} (expected 64752)")
 
           archive = base64.b64decode(encoded, validate=True)
-          if len(archive) != 48463:
-              raise SystemExit(f"ZIP size mismatch: {len(archive)} (expected 48463)")
+          if len(archive) != 48562:
+              raise SystemExit(f"ZIP size mismatch: {len(archive)} (expected 48562)")
 
           output = Path("public")
           output.mkdir(exist_ok=True)
