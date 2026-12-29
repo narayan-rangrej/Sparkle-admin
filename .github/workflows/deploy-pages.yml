@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - ".github/source-admin/**"
+      - "sparkle-admin.zip"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -30,34 +30,21 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
-      - name: Rebuild and validate admin ZIP
+      - name: Validate and extract admin ZIP
         shell: bash
         run: |
           python - <<'PY'
-          import base64
-          import io
           import zipfile
           from pathlib import Path, PurePosixPath
 
-          source = Path(".github/source-admin")
-          chunks = sorted(source.glob("part*.b64"))
-          expected_names = [f"part{i:02d}.b64" for i in range(1, 12)]
-          actual_names = [p.name for p in chunks]
-          if actual_names != expected_names:
-              raise SystemExit(f"Missing or unexpected archive parts: {actual_names}")
-
-          encoded = "".join(p.read_text(encoding="ascii").strip() for p in chunks)
-          if len(encoded) != 64752:
-              raise SystemExit(f"Encoded archive length mismatch: {len(encoded)} (expected 64752)")
-
-          archive = base64.b64decode(encoded, validate=True)
-          if len(archive) != 48562:
-              raise SystemExit(f"ZIP size mismatch: {len(archive)} (expected 48562)")
+          archive_path = Path("sparkle-admin.zip")
+          if not archive_path.is_file():
+              raise SystemExit("sparkle-admin.zip was not found")
 
           output = Path("public")
           output.mkdir(exist_ok=True)
 
-          with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+          with zipfile.ZipFile(archive_path) as zf:
               bad = zf.testzip()
               if bad:
                   raise SystemExit(f"ZIP integrity check failed: {bad}")
@@ -74,10 +61,12 @@ jobs:
                       destination.parent.mkdir(parents=True, exist_ok=True)
                       destination.write_bytes(zf.read(info))
 
+              file_count = len([item for item in zf.infolist() if not item.is_dir()])
+
           if not (output / "index.html").is_file():
               raise SystemExit("index.html was not found at the website root")
 
-          print(f"Archive verified; extracted {len(zf.infolist())} files.")
+          print(f"Archive verified; extracted {file_count} files.")
           print("Website root: public/index.html")
           PY
 
