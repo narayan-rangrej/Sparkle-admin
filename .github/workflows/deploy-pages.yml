@@ -1,0 +1,101 @@
+name: Deploy Sparkle Admin to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/source-admin/**"
+      - ".github/workflows/deploy-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Rebuild and validate admin ZIP
+        shell: bash
+        run: |
+          python - <<'PY'
+          import base64
+          import io
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          source = Path(".github/source-admin")
+          chunks = sorted(source.glob("part*.b64"))
+          expected_names = [f"part{i:02d}.b64" for i in range(1, 12)]
+          actual_names = [p.name for p in chunks]
+          if actual_names != expected_names:
+              raise SystemExit(f"Missing or unexpected archive parts: {actual_names}")
+
+          encoded = "".join(p.read_text(encoding="ascii").strip() for p in chunks)
+          if len(encoded) != 64620:
+              raise SystemExit(f"Encoded archive length mismatch: {len(encoded)} (expected 64620)")
+
+          archive = base64.b64decode(encoded, validate=True)
+          if len(archive) != 48463:
+              raise SystemExit(f"ZIP size mismatch: {len(archive)} (expected 48463)")
+
+          output = Path("public")
+          output.mkdir(exist_ok=True)
+
+          with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+              bad = zf.testzip()
+              if bad:
+                  raise SystemExit(f"ZIP integrity check failed: {bad}")
+
+              for info in zf.infolist():
+                  member = PurePosixPath(info.filename)
+                  if member.is_absolute() or ".." in member.parts:
+                      raise SystemExit(f"Unsafe ZIP path: {info.filename}")
+                  destination = (output / Path(*member.parts)).resolve()
+                  destination.relative_to(output.resolve())
+                  if info.is_dir():
+                      destination.mkdir(parents=True, exist_ok=True)
+                  else:
+                      destination.parent.mkdir(parents=True, exist_ok=True)
+                      destination.write_bytes(zf.read(info))
+
+          if not (output / "index.html").is_file():
+              raise SystemExit("index.html was not found at the website root")
+
+          print(f"Archive verified; extracted {len(zf.infolist())} files.")
+          print("Website root: public/index.html")
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
